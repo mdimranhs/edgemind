@@ -19,7 +19,7 @@ RUN useradd -m -u 1000 user && \
 # Copy and install dependencies (cached layer if requirements unchanged)
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
-    torch==2.12.1+cpu && \
+    torch==2.15.0+cpu && \
     pip install --no-cache-dir --only-binary :all: -r requirements.txt
 
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
