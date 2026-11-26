@@ -8,7 +8,7 @@
  *
  * Usage:
  *   import { EdgeMindChat } from './EdgeMindChat';
- *   <EdgeMindChat apiUrl="https://edgemind-production-6ae2.up.railway.app" />
+ *   <EdgeMindChat apiUrl="https://your-edgemind-host/chat" />
  */
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -60,21 +60,37 @@ export function EdgeMindChat({
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let buffer = '';
 
       setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      const handleEvent = (event) => {
+        const line = event.split('\n').find(l => l.startsWith('data: '));
+        if (!line) return;
+        const data = line.slice(6).trim();
+        if (!data || data === '[DONE]') return;
 
-        const chunk = decoder.decode(value);
-        reply += chunk;
+        const payload = JSON.parse(data);
+        if (payload.error) throw new Error(payload.error.message);
+        const token = payload.choices?.[0]?.delta?.content;
+        if (typeof token !== 'string') return;
 
+        reply += token;
         setMessages(prev => [
           ...prev.slice(0, -1),
           { role: 'assistant', content: reply }
         ]);
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        events.forEach(handleEvent);
+        if (done) break;
       }
+      if (buffer.trim()) handleEvent(buffer);
 
       setStatus('idle');
 
@@ -241,7 +257,7 @@ export default function ExamplePage() {
     <div>
       <h1>Chat with EdgeMind</h1>
       <EdgeMindChat
-        apiUrl="https://edgemind-production-6ae2.up.railway.app/chat"
+        apiUrl="https://your-edgemind-host/chat"
         sessionId="demo-session"
         placeholder="Type your message..."
       />

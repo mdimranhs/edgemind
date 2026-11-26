@@ -27,7 +27,7 @@ Create `.env.local` in your Next.js project:
 
 ```bash
 # .env.local
-EDGEMIND_API_URL=https://edgemind-production-6ae2.up.railway.app
+EDGEMIND_API_URL=https://your-edgemind-host
 ```
 
 ### 2. Create API Route (Proxy)
@@ -251,15 +251,32 @@ export function useEdgeMindStream() {
         }),
       });
 
-      const reader = response.body?.getReader();
+      if (!response.ok || !response.body) {
+        throw new Error(`Chat request failed with ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let buffer = '';
 
       while (true) {
-        const { done, value } = await reader!.read();
-        if (done) break;
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
 
-        const chunk = decoder.decode(value);
-        yield chunk;
+        for (const event of events) {
+          const line = event.split('\n').find(l => l.startsWith('data: '));
+          if (!line) continue;
+          const data = line.slice(6).trim();
+          if (!data || data === '[DONE]') continue;
+          const payload = JSON.parse(data);
+          if (payload.error) throw new Error(payload.error.message);
+          const token = payload.choices?.[0]?.delta?.content;
+          if (typeof token === 'string') yield token;
+        }
+
+        if (done) break;
       }
     } finally {
       setStreaming(false);
@@ -294,7 +311,7 @@ const handleSendStream = async () => {
 
 1. **Add environment variable in Vercel dashboard:**
    - Variable: `EDGEMIND_API_URL`
-   - Value: `https://edgemind-production-6ae2.up.railway.app`
+   - Value: your deployed API URL (for example `https://your-edgemind-host`)
 
 2. **Deploy:**
    ```bash

@@ -68,13 +68,14 @@ Non-secret variables are owned by `.railway/railway.ts` (`env` block). `HF_TOKEN
 | `HF_TOKEN` | *(on Railway)* | Set with `railway variables set`, never committed |
 | `DEBUG` | `false` | |
 | `WEB_SEARCH_ENABLED` | `true` | Web-search fallback |
-| `RAG_LOCAL_FILES_ONLY` | `true` | Keep RAG grounded in the bundled knowledge base |
+| `RAG_LOCAL_FILES_ONLY` | `true` | Use the embedding model baked into the image (no download at startup) |
 | `MEMORY_BACKEND` | `none` | Use `sqlite` only when per-session server history is needed |
 
 Change a non-secret variable in `railway.ts`, then `railway config plan` → `railway config apply`.
 
 ## Notes & limits
 
-- **Port:** Railway injects a dynamic `$PORT`; the Dockerfile CMD is `uvicorn ... --port ${PORT:-8000}` so it binds whatever Railway provides.
+- **Port:** Railway injects a dynamic `$PORT`; the Docker entrypoint expands it before launching Uvicorn.
+- **Proxy headers:** Uvicorn trusts forwarding headers only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1`). Set it to Railway's proxy range if per-client rate limiting must use the real client IP; do not trust arbitrary `X-Forwarded-For` values on services reachable directly.
 - **Conversation storage:** Disabled by default. Requests include the recent messages the model needs, and the API does not save transcripts. If you enable `MEMORY_BACKEND=sqlite`, Railway's filesystem is ephemeral; attach a Volume mounted at `/app/app` if you need SQLite history to survive redeploys.
 - **Model downloads:** the embedder (`all-MiniLM-L6-v2`) is baked into the image at build time (`HF_HOME=/opt/huggingface`), so instances never download it at request time.

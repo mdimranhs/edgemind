@@ -5,7 +5,7 @@ Connect your frontend to EdgeMind API.
 ## Quick Start
 
 ```javascript
-const response = await fetch('https://edgemind-production-6ae2.up.railway.app/chat', {
+const response = await fetch('https://your-edgemind-host/chat', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -33,18 +33,23 @@ Production-ready client with retry logic, streaming, and timeout handling.
 
 ## Core Concepts
 
-### 1. **Session Management**
+### 1. **Conversation history**
+
+By default (`MEMORY_BACKEND=none`) the API is stateless: send the recent turns with every request. `session_id` is ignored unless SQLite history is enabled.
+
 ```javascript
-// Each user gets their own conversation history
-const session_id = `user_${userId}`;
+const messages = [
+  { role: 'user', content: 'Who is Imran?' },
+  { role: 'assistant', content: 'Imran is a software engineer.' },
+  { role: 'user', content: 'What has he built?' },
+];
 
 fetch('/chat', {
-  body: JSON.stringify({
-    session_id,  // Isolates conversations
-    messages: [...]
-  })
+  body: JSON.stringify({ messages })
 });
 ```
+
+With `MEMORY_BACKEND=sqlite`, pass an unguessable per-user `session_id` and send only the newest user turn. The server then loads prior turns from SQLite. `session_id` is not an authentication boundary.
 
 ### 2. **Streaming for Better UX**
 ```javascript
@@ -56,12 +61,27 @@ const response = await fetch('/chat', {
   })
 });
 
-// Read SSE stream
+// Read SSE frames (see client-example.js for a complete parser)
 const reader = response.body.getReader();
+const decoder = new TextDecoder();
+let buffer = '';
+
 while (true) {
   const { done, value } = await reader.read();
+  buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+  const events = buffer.split('\n\n');
+  buffer = events.pop() || '';
+
+  for (const event of events) {
+    const line = event.split('\n').find(l => l.startsWith('data: '));
+    if (!line) continue;
+    const data = line.slice(6);
+    if (data === '[DONE]') break;
+    const payload = JSON.parse(data);
+    if (payload.error) throw new Error(payload.error.message);
+    process.stdout.write(payload.choices[0].delta.content ?? '');
+  }
   if (done) break;
-  console.log(new TextDecoder().decode(value));
 }
 ```
 
@@ -69,7 +89,7 @@ while (true) {
 
 ```bash
 # Frontend .env.local
-NEXT_PUBLIC_API_URL=https://edgemind-production-6ae2.up.railway.app
+NEXT_PUBLIC_API_URL=https://your-edgemind-host
 ```
 
 ## API Endpoints
@@ -96,12 +116,14 @@ See [API Reference](../api.md) for detailed specs.
 - Use streaming for better perceived performance
 - Implement retry logic for transient failures
 - Show user feedback during loading
-- Use unique session IDs per user
+- Send the most recent turns with each request (the API is stateless by default)
+- Use unguessable session IDs if you enable `MEMORY_BACKEND=sqlite`
 - Handle errors gracefully
 
 ### ❌ Don't
 - Store API responses in state without error handling
-- Send entire conversation history every time (backend tracks it)
+- Assume the backend remembers the conversation by default
+- Treat `session_id` as authentication
 - Expose API URL directly in client (use Next.js API routes as proxy)
 
 ## Troubleshooting
@@ -115,8 +137,8 @@ See [API Reference](../api.md) for detailed specs.
 **Fix:** Add your domain to backend CORS settings (or use Next.js API route as proxy)
 
 ### Conversation not persisting
-**Cause:** Not sending `session_id`
-**Fix:** Include `session_id` in every request
+**Cause:** `MEMORY_BACKEND=none` (the default) keeps the API stateless
+**Fix:** Keep conversation history in your client and send recent turns, or enable `MEMORY_BACKEND=sqlite` with persistent storage and send a stable, unguessable `session_id`
 
 ## Need Help?
 

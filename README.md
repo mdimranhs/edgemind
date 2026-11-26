@@ -19,7 +19,7 @@ Standalone AI assistant API powered by FastAPI and Hugging Face. Run it locally 
 - **🧠 RAG** — FAISS + Sentence Transformers, MMR diversification, source attribution
 - **🧠 Conversation context** — Clients send recent turns; server storage is off by default, with optional local SQLite history
 - **🔌 Model providers** — Local Hugging Face Transformers, Hugging Face Inference API, or a mock provider for development
-- **⚡ Production optimizations** — Lazy initialization, background warmup, graceful cold starts
+- **⚡ Operational limits** — Startup service initialization, request validation, rate and concurrency limits
 
 ## 🏗️ Tech Stack
 
@@ -36,7 +36,7 @@ Standalone AI assistant API powered by FastAPI and Hugging Face. Run it locally 
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate
-python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.12.1+cpu"
+python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0+cpu"
 python -m pip install -r requirements.txt
 cp .env.example .env
 uvicorn app.main:app --reload
@@ -60,6 +60,15 @@ curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"messages": [{"role":"user", "content":"Explain RAG"}], "stream": true}'
 ```
+
+### Run Tests
+
+```bash
+python -m pip install -r backend/requirements-dev.txt
+python -m pytest
+```
+
+Tests run from the repository root; `pytest.ini` adds `backend/` to the import path. CI runs the same suite on every push and pull request.
 
 ## 📚 Documentation
 
@@ -139,6 +148,7 @@ HF_TOKEN=hf_your_token_here      # HuggingFace API token
 HF_MODEL=Qwen/Qwen3-8B
 DEBUG=False
 WEB_SEARCH_ENABLED=True
+FORWARDED_ALLOW_IPS=127.0.0.1  # set to your proxy CIDR behind a trusted reverse proxy
 ```
 
 ### Providers

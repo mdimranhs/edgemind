@@ -38,9 +38,12 @@ class EdgeMindClient {
     } = options;
 
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
+      let timeoutId;
+      let streamingReturned = false;
+
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+        timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
         const response = await fetch(`${this.baseURL}/chat`, {
           method: 'POST',
@@ -49,19 +52,33 @@ class EdgeMindClient {
           signal: controller.signal,
         });
 
-        clearTimeout(timeoutId);
-
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          const error = new Error(`HTTP ${response.status}`);
+          error.status = response.status;
+          throw error;
         }
 
         if (stream) {
-          return this._handleStream(response);
+          const events = this._handleStream(response);
+          streamingReturned = true;
+          // Keep the abort timer active until the stream finishes.
+          return (async function* () {
+            try {
+              yield* events;
+            } finally {
+              clearTimeout(timeoutId);
+            }
+          })();
         }
 
         return await response.json();
 
       } catch (error) {
+        // Validation/auth errors will not succeed on retry.
+        if (error.status && error.status < 500 && error.status !== 429) {
+          throw error;
+        }
+
         if (attempt === this.maxRetries - 1) {
           throw new Error(`API failed after ${this.maxRetries} attempts: ${error.message}`);
         }
@@ -71,6 +88,10 @@ class EdgeMindClient {
         }
 
         await this.sleep(attempt);
+      } finally {
+        if (!streamingReturned && timeoutId) {
+          clearTimeout(timeoutId);
+        }
       }
     }
   }
@@ -125,7 +146,7 @@ class EdgeMindClient {
 
 // Example 1: Basic chat
 async function basicExample() {
-  const client = new EdgeMindClient('https://edgemind-production-6ae2.up.railway.app');
+  const client = new EdgeMindClient('https://your-edgemind-host');
 
   try {
     const response = await client.chat(
@@ -142,7 +163,7 @@ async function basicExample() {
 
 // Example 2: Streaming
 async function streamingExample() {
-  const client = new EdgeMindClient('https://edgemind-production-6ae2.up.railway.app');
+  const client = new EdgeMindClient('https://your-edgemind-host');
 
   try {
     const stream = await client.chat(
