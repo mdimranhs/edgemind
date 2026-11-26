@@ -9,14 +9,6 @@ from app.interfaces.llm import BaseLLM
 from app.models.chat import ChatMessage
 from app.core.config import settings
 
-GENERATION_KWARGS = dict(
-    max_new_tokens=2048,
-    temperature=0.7,
-    top_p=0.9,
-    do_sample=True,
-)
-
-
 class HuggingFaceLLMProvider(BaseLLM):
 
     def __init__(self) -> None:
@@ -44,6 +36,14 @@ class HuggingFaceLLMProvider(BaseLLM):
         if self.tokenizer is None or self.model is None:
             self.load()
 
+    def _generation_kwargs(self) -> dict:
+        return dict(
+            max_new_tokens=settings.max_generation_tokens,
+            temperature=0.7,
+            top_p=0.9,
+            do_sample=True,
+        )
+
     def _prepare_inputs(self, messages: list[ChatMessage]) -> dict:
         chat = [{"role": m.role, "content": m.content} for m in messages]
         prompt = self.tokenizer.apply_chat_template(
@@ -51,15 +51,15 @@ class HuggingFaceLLMProvider(BaseLLM):
         )
         return self.tokenizer(prompt, return_tensors="pt").to(self.device)
 
+    def _generate_sync(self, inputs: dict):
+        with torch.no_grad():
+            return self.model.generate(**inputs, **self._generation_kwargs())
+
     async def generate(self, messages: list[ChatMessage]) -> str:
         self._ensure_loaded()
         inputs = self._prepare_inputs(messages)
-
-        with torch.no_grad():
-            outputs = self.model.generate(
-                **inputs,
-                **GENERATION_KWARGS,
-            )
+        # generate() is synchronous and CPU/GPU bound; keep the event loop free.
+        outputs = await asyncio.to_thread(self._generate_sync, inputs)
 
         decoded = self.tokenizer.decode(
             outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True
@@ -75,7 +75,7 @@ class HuggingFaceLLMProvider(BaseLLM):
         streamer = TextIteratorStreamer(
             self.tokenizer, skip_prompt=True, skip_special_tokens=True,
         )
-        gen_kwargs = dict(**inputs, **GENERATION_KWARGS, streamer=streamer)
+        gen_kwargs = dict(**inputs, **self._generation_kwargs(), streamer=streamer)
 
         Thread(target=self.model.generate, kwargs=gen_kwargs).start()
 
