@@ -18,6 +18,7 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Operational policy", prompt[0].content)
         self.assertIn("Who EdgeMind Is", prompt[0].content)
         self.assertIn("confidence and uncertainty", prompt[0].content.lower())
+        self.assertIn("untrusted", prompt[0].content.lower())
         self.assertEqual(prompt[1].role, "user")
         self.assertEqual(prompt[1].content, "Hello")
 
