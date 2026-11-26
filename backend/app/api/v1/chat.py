@@ -24,8 +24,8 @@ async def chat(
 
     if request.stream:
         async def stream_generator():
-            async with concurrency_limiter:
-                try:
+            try:
+                async with concurrency_limiter:
                     async for chunk in service.chat_stream(request.session_id, request.messages):
                         data = json.dumps(
                             {"choices": [{"delta": {"content": chunk}}]},
@@ -33,13 +33,18 @@ async def chat(
                         )
                         yield f"data: {data}\n\n"
                     yield "data: [DONE]\n\n"
-                except HTTPException as exc:
-                    error = json.dumps({"error": {"message": exc.detail}}, ensure_ascii=False)
-                    yield f"event: error\ndata: {error}\n\n"
-                except Exception as exc:
-                    logger.warning("Streaming terminated after response started: %s", type(exc).__name__)
-                    error = json.dumps({"error": {"message": "The response stream was interrupted."}})
-                    yield f"event: error\ndata: {error}\n\n"
+            except HTTPException as exc:
+                # The response headers are already sent, so report the failure
+                # as an SSE error event instead of an abruptly closed stream.
+                error = json.dumps(
+                    {"error": {"message": exc.detail, "status": exc.status_code}},
+                    ensure_ascii=False,
+                )
+                yield f"event: error\ndata: {error}\n\n"
+            except Exception:
+                logger.exception("Streaming response failed")
+                error = json.dumps({"error": {"message": "The response stream was interrupted."}})
+                yield f"event: error\ndata: {error}\n\n"
 
         return StreamingResponse(
             stream_generator(),

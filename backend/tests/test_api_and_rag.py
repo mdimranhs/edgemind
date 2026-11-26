@@ -3,9 +3,11 @@ import asyncio
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.api.v1.chat import chat
@@ -135,6 +137,50 @@ class ApiAndRagTests(unittest.TestCase):
             'data: {"choices": [{"delta": {"content": "stream"}}]}\n\n'
             'data: [DONE]\n\n',
         )
+
+    def test_chat_streaming_reports_concurrency_limit(self) -> None:
+        from app.core.rate_limit import ConcurrencyLimiter
+
+        limiter = ConcurrencyLimiter(max_concurrent=1)
+        mock_service = ChatService(
+            llm_service=LLMService(provider=MockProvider()),
+            rag_service=None,
+            memory=None,
+            web_search=None,
+        )
+
+        async def run() -> str:
+            # Hold the only slot so the streaming request cannot acquire it.
+            async with limiter:
+                with patch("app.api.v1.chat.concurrency_limiter", limiter):
+                    response = await chat(
+                        ChatRequest(
+                            messages=[ChatMessage(role="user", content="Hello")],
+                            stream=True,
+                        ),
+                        self._test_request(),
+                        service=mock_service,
+                    )
+                    return "".join([chunk async for chunk in response.body_iterator])
+
+        body = asyncio.run(run())
+        self.assertIn("event: error", body)
+        self.assertIn("maximum concurrent requests", body)
+
+    def test_rate_limiter_rejects_requests_over_limit(self) -> None:
+        from app.core.rate_limit import InMemoryRateLimiter
+
+        limiter = InMemoryRateLimiter(requests_per_minute=1)
+        request = self._test_request()
+
+        async def run() -> HTTPException:
+            await limiter.check(request)
+            with self.assertRaises(HTTPException) as ctx:
+                await limiter.check(request)
+            return ctx.exception
+
+        exc = asyncio.run(run())
+        self.assertEqual(exc.status_code, 429)
 
 
 if __name__ == "__main__":
