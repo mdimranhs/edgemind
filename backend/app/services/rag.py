@@ -52,7 +52,8 @@ class RagService:
         query_vec = self.model.encode([query], show_progress_bar=False)
         query_vec = np.ascontiguousarray(query_vec, dtype=np.float32)
         faiss.normalize_L2(query_vec)
-        scores, indices = self.index.search(query_vec, min(MMR_TOP_K, len(self.chunks)))
+        candidate_pool = min(max(MMR_TOP_K, top_k), len(self.chunks))
+        scores, indices = self.index.search(query_vec, candidate_pool)
         candidates = [
             (i, self.chunks[i], self.sources[i], float(scores[0][j]))
             for j, i in enumerate(indices[0]) if i >= 0
@@ -120,4 +121,4 @@ class RagService:
                     merged[-1] = merged[-1] + "\n" + stripped
                     continue
             merged.append(stripped)
-        return merged if merged else [stripped]
+        return merged
