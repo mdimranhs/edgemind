@@ -72,6 +72,12 @@ async def observability_and_limits_middleware(request: Request, call_next):
                 content={"detail": "Request payload exceeds maximum allowed size (100KB)."},
             )
 
+    # Chunked bodies have no Content-Length and would bypass the size guard.
+    if "chunked" in request.headers.get("transfer-encoding", "").lower():
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content={"detail": "Chunked request bodies are not supported."},
+        )
 
     # Privacy-safe request correlation
     supplied_request_id = request.headers.get("x-request-id", "")
@@ -82,7 +88,20 @@ async def observability_and_limits_middleware(request: Request, call_next):
     )
     start_time = time.perf_counter()
 
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        # Preserve correlation and access logging even for unhandled errors.
+        logger.exception(
+            "request_id=%s method=%s path=%s unhandled error",
+            request_id,
+            request.method,
+            request.url.path,
+        )
+        response = JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error."},
+        )
 
     duration_ms = (time.perf_counter() - start_time) * 1000
     response.headers["X-Request-ID"] = request_id

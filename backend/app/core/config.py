@@ -21,11 +21,14 @@ class Settings(BaseSettings):
             return v
         if isinstance(v, str):
             val = v.strip().lower()
-            if val in ("release", "prod", "production", "false", "0", "no", ""):
+            if val in ("release", "prod", "production", "false", "0", "no", "off", "disabled", ""):
                 return False
-            if val in ("debug", "dev", "development", "true", "1", "yes"):
+            if val in ("debug", "dev", "development", "true", "1", "yes", "on", "enabled"):
                 return True
-        return bool(v)
+            raise ValueError(f"Invalid DEBUG value: {v!r}")
+        if isinstance(v, (int, float)):
+            return bool(v)
+        raise ValueError(f"Invalid DEBUG value: {v!r}")
 
     host: str = "0.0.0.0"
     port: int = 8000
@@ -51,6 +54,9 @@ class Settings(BaseSettings):
     max_concurrent_requests: int = Field(default=4, ge=1, le=100)
     cors_allowed_origins: str = "*"
     rate_limit_per_minute: int = Field(default=30, ge=1, le=10_000)
+    # Uvicorn only trusts forwarding headers from these IPs/CIDRs. Keep the
+    # conservative default and override it with the deployment's proxy range.
+    forwarded_allow_ips: str = "127.0.0.1"
 
 
 settings = Settings()
